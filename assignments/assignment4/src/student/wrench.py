@@ -15,7 +15,7 @@ the transform yourself from the definition of a moment.
 import numpy as np
 
 from src.tools.frames import skew, frame_Rp
-
+from data_types.nominal_types import vct3
 
 def resolve_wrench_to_tool(zeta_W, F_WT) -> np.ndarray:
     """
@@ -23,7 +23,21 @@ def resolve_wrench_to_tool(zeta_W, F_WT) -> np.ndarray:
             F_WT   -- pose of the tool frame T relative to W
     output: zeta_T -- [tau_T, phi_T], the equivalent wrench at the origin of T, in T coordinates
     """
-    raise NotImplementedError("TODO: resolve_wrench_to_tool")
+
+    tau_W = vct3(*zeta_W[:3])
+    phi_W = vct3(*zeta_W[3:])
+
+    #Transform the wrench from the wrist frame to the tool frame
+    R_WT = F_WT.R.matrix # Rotation matrix from W to T
+    p_WT = F_WT.p    # Position vector from W to T
+    moment = p_WT.cross(phi_W)
+
+    # Compute torque and force
+    tau_T = R_WT.T @ (tau_W - moment).vec
+    phi_T = R_WT.T @ phi_W.vec
+    zeta_T = np.concatenate((tau_T, phi_T)).reshape(6)
+    return zeta_T
+    #raise NotImplementedError("TODO: resolve_wrench_to_tool")
 
 
 def wrench_in_robot_frame(zeta_T, R_RT) -> np.ndarray:
@@ -32,4 +46,15 @@ def wrench_in_robot_frame(zeta_T, R_RT) -> np.ndarray:
     output: zeta_RT -- the same wrench expressed in robot coordinates
     (The handout writes R_RW here; with F_WT = [I, p] that is the same matrix.)
     """
-    raise NotImplementedError("TODO: wrench_in_robot_frame")
+    zeta_T = np.asarray(zeta_T, dtype=float)
+
+    tau_T = zeta_T[:3]
+    phi_T = zeta_T[3:]
+
+    tau_RT = R_RT @ tau_T
+    phi_RT = R_RT @ phi_T
+
+    zeta_RT = np.concatenate((tau_RT, phi_RT))
+
+    return zeta_RT
+    #raise NotImplementedError("TODO: wrench_in_robot_frame")
