@@ -16,6 +16,9 @@ import numpy as np
 # TODO: your design parameters (minimum clearances, gains, ...) go here
 # Design parameters
 
+import numpy as np
+from src.simulation.constants import PHI_MAX
+
 JOINT_MARGIN = 0.999
 
 # Minimum clearance for each structure type (mm)
@@ -35,6 +38,9 @@ K_CENTER = 0.5
 # Maximum bias force as a fraction of phi_max
 BIAS_FRACTION = 0.2
 
+K_CENTER = 0.5
+BIAS_FRACTION = 0.2
+BIAS_MAX = BIAS_FRACTION * PHI_MAX
 def joint_motion_bounds(q, qdot, limits, dt):
     """
     Box constraints on the joint increment for one period.
@@ -101,7 +107,7 @@ def structure_constraints(scene, p_R, J_p):
             fast the tip may use up the clearance it has.
             Return np.zeros((0, 6)), np.zeros(0) if no structure is in range.
     """
-     G = []
+    G = []
     h = []
 
     for s in scene.structures:
@@ -145,5 +151,16 @@ def centering_bias(scene, p_R) -> np.ndarray:
     #radial distance from the tube centerline
     error = np.array([p_tube[0],p_tube[1], 0.0]) 
 
-    
-    raise NotImplementedError("TODO: centering_bias")
+    # proportional restoring force
+    phi_bias = -K_CENTER * error
+    magnitude = np.linalg.norm(phi_bias)
+
+    if magnitude > BIAS_MAX:
+        phi_bias *= BIAS_MAX / magnitude
+
+    #rotate to robot coordinates
+    R_Rtube = scene.F_tube.R.matrix
+
+    return R_Rtube @ phi_bias
+
+    #raise NotImplementedError("TODO: centering_bias")

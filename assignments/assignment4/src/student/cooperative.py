@@ -43,7 +43,35 @@ def desired_tip_motion(phi_R, p_R, scene, dt, phi_max: float = PHI_MAX) -> np.nd
             centering bias), times dt. Make sure the bias can't push the speed
             over the limit your gains impose.
     """
-    raise NotImplementedError("TODO: desired_tip_motion")
+
+    phi_R = np.asarray(phi_R).reshape(3)
+
+    # Distances to anatomical structures
+    distances = scene.distances(p_R)
+
+    # Gain from Step 4
+    kappa = kappa_combined(
+        scene.structures,
+        distances,
+        phi_max
+    )
+
+    # Combine hand force and centering bias
+    phi_bias = centering_bias(scene, p_R)
+
+    phi_eff = phi_R + phi_bias
+
+    # Saturate the effective force
+    magnitude = np.linalg.norm(phi_eff)
+
+    if magnitude > phi_max:
+        phi_eff *= phi_max / magnitude
+
+    # Desired displacement
+    dp_desired = kappa * phi_eff * dt
+
+    return dp_desired
+    #raise NotImplementedError("TODO: desired_tip_motion")
 
 
 def cooperative_step(state, F_RT: Frame, J_RT, scene, dp_desired, limits, dt) -> np.ndarray:
@@ -62,7 +90,95 @@ def cooperative_step(state, F_RT: Frame, J_RT, scene, dp_desired, limits, dt) ->
     * structure_constraints() and joint_motion_bounds(),
     * a fallback if the solver reports failure (what is a safe command then?).
     """
-    raise NotImplementedError("TODO: cooperative_step")
+    R_RT, p_R = frame_Rp(F_RT)
+
+    #transform the jacobian to tool coordinates
+    J_p = R_RT @ J_RT[3:,:] 
+    J_w =  R_RT @ J_RT[:3,:]  
+
+    #orientation correction
+    z_tool = R_RT[:, 2]
+    z_desired = np.array([0., 0., 1.])
+
+    e_alpha = np.cross(z_tool, z_desired)
+
+    P = np.eye(3) - np.outer(z_tool, z_tool)
+
+    k_alpha = 2.0
+    w_alpha = 100.0
+    w_reg = 1e-4
+
+    d_alpha = k_alpha * e_alpha * dt
+
+     # Mechanical constraints
+    lb, ub = joint_motion_bounds(state.q,state.qdot,limits, dt)
+
+    # Anatomical constraints
+    G, h = structure_constraints(scene, p_R, J_p)
+
+    # Initialize optimization
+    prob = LsqProblem(6)
+
+    # Objective 1: follow desired tip motion
+    prob.add_objective(
+        J_p,
+        dp_desired,
+        weight=1.0,
+        name="Tip motion"
+    )
+
+    # Objective 2: maintain vertical orientation
+    prob.add_objective(
+        P @ J_w,
+        d_alpha,
+        weight=w_alpha,
+        name="Orientation"
+    )
+
+    # Objective 3: regularization
+    prob.add_objective(
+        np.eye(6),
+        np.zeros(6),
+        weight=w_reg,
+        name="Regularization"
+    )
+
+    # Apply constraints
+    if G.shape[0] > 0:
+        prob.add_inequality(G, h)
+
+    prob.set_bounds(lb, ub)
+
+    # Solve
+    result = prob.solve()
+
+    if result.success:
+        return result.x
+
+    # Attempt minimum-motion feasible fallback
+    fallback = LsqProblem(6)
+
+    fallback.add_objective(
+        np.eye(6),
+        np.zeros(6)
+    )
+
+    fallback.set_bounds(lb, ub)
+
+    if G.shape[0] > 0:
+        fallback.add_inequality(G, h)
+
+    result = fallback.solve()
+
+    if result.success:
+        return result.x
+
+    raise RuntimeError(
+        "No feasible cooperative motion"
+    )
+
+
+   # raise NotImplementedError("TODO: cooperative_step")
 
 
 # =====================================================================
