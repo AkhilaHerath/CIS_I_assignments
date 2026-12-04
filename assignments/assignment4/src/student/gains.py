@@ -30,11 +30,15 @@ import numpy as np
 from src.simulation.constants import PHI_MAX, V_FREE
 
 # TODO: your design parameters go here (and get explained in the notebook)
-
+V_TUBE = 8.0
+A_BRAKE = 8.0
+SAFE_MARGIN = 0.8
 
 def kappa_free_space(phi_max: float = PHI_MAX) -> float:
     """kappa_A in free space, mm / (s N), so that kappa_A phi_max ~= V_FREE."""
-    raise NotImplementedError("TODO: kappa_free_space")
+
+    return V_FREE / phi_max
+    #raise NotImplementedError("TODO: kappa_free_space")
 
 
 def speed_limit(structure, d: float) -> float:
@@ -42,12 +46,46 @@ def speed_limit(structure, d: float) -> float:
     input:  structure -- a src.simulation.anatomy.Structure; d -- distance D_S of the tip from it (mm)
     output: v_S(d), the maximum tool-tip speed (mm/s) that structure allows at that distance
     """
-    raise NotImplementedError("TODO: speed_limit")
+     # Type A: overall tube speed limit
+    if structure.type == "A":
+        return V_TUBE
+
+    # Extract structure-specific limits
+    v_safe = structure.v_safe
+    d_safe = structure.d_safe
+    d_range = structure.d_range
+
+    # Conservative target speed
+    v_target = SAFE_MARGIN * v_safe
+
+    # Outside the influence range
+    if d >= d_range:
+        return V_TUBE
+
+    # Within the safe-distance region
+    if d <= d_safe:
+        return min(V_TUBE, v_target)
+
+    # Distance available for braking
+    delta_d = d - d_safe
+
+    # Braking-distance-based speed limit
+    v_brake = np.sqrt(
+        v_target**2 + 2 * A_BRAKE * delta_d
+    )
+
+    return min(V_TUBE, v_brake)
+
+    #raise NotImplementedError("TODO: speed_limit")
 
 
 def kappa_structure(structure, d: float, phi_max: float = PHI_MAX) -> float:
     """kappa_S(d) = v_S(d) / phi_max"""
-    raise NotImplementedError("TODO: kappa_structure")
+
+    v = speed_limit(structure, d)
+
+    return v / phi_max
+    #raise NotImplementedError("TODO: kappa_structure")
 
 
 def kappa_combined(structures, distances, phi_max: float = PHI_MAX) -> float:
@@ -56,4 +94,18 @@ def kappa_combined(structures, distances, phi_max: float = PHI_MAX) -> float:
     output: the single gain the admittance law uses at this tip position
             (hint: which structure should win?)
     """
-    raise NotImplementedError("TODO: kappa_combined")
+
+     # Start with free-space gain
+    kappa = kappa_free_space(phi_max)
+
+    # Evaluate all anatomical structures
+    for structure, d in zip(structures, distances):
+
+        kappa_S = kappa_structure(
+            structure, d, phi_max
+        )
+
+        kappa = min(kappa, kappa_S)
+
+    return kappa
+    #raise NotImplementedError("TODO: kappa_combined")

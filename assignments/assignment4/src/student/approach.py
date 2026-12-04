@@ -26,6 +26,12 @@ from src.tools.solver import LsqProblem
 from .jacobian import jacobian_RT
 from .virtual_fixtures import joint_motion_bounds
 
+def vee(A):
+    return np.array([
+        A[2, 1],
+        A[0, 2],
+        A[1, 0]
+    ])
 
 @dataclass
 class ApproachPlan:
@@ -43,7 +49,23 @@ def interpolate_pose(F_start: Frame, F_goal: Frame, s: float) -> Frame:
             orientation a fraction s of the way around the single fixed rotation axis
             taking R_start to R_goal.  (tools.rot_log / rot_exp help.)
     """
-    raise NotImplementedError("TODO: interpolate_pose")
+
+    #extract the rotation and position from the start and goal frames
+    R_start, p_start = frame_Rp(F_start)
+    R_goal, p_goal = frame_Rp(F_goal)
+
+    #determine relative rotation from start to goal
+    R_relative = R_start.T @ R_goal
+
+    #convert relative rotation to axis-angle representation
+    axis_angle = rot_log(R_relative)
+
+    #interpolate position and rotation
+    p_interpolated = (1 - s) * p_start + s * p_goal
+    R_interpolated = R_start @ rot_exp(s * axis_angle)
+
+    return make_frame(R_interpolated, p_interpolated)
+    #raise NotImplementedError("TODO: interpolate_pose")
 
 
 def plan_approach(robot, F_start: Frame, F_goal: Frame, q_start) -> ApproachPlan:
@@ -56,14 +78,92 @@ def plan_approach(robot, F_start: Frame, F_goal: Frame, q_start) -> ApproachPlan
         qdot = q'(s) sdot,     qddot = q'(s) sddot + q''(s) sdot^2.
     Sampling q(s) with inverse kinematics gives you q' and q''.
     """
-    raise NotImplementedError("TODO: plan_approach")
 
+    limits = robot.limits
+    # choose a series of fractions
+    s_samples = np.linspace(0, 1, num=101)
+
+    # compute the corresponding joint configurations using inverse kinematics
+    q_samples = np.zeros((len(s_samples), 6))
+
+    q_samples[0] = q_start
+    seed = np.asarray(q_start, dtype=float).copy()
+
+    # Obtain joint configuration at each pose
+    for i in range(1, len(s_samples)):
+
+        F_samples = interpolate_pose(
+            F_start, F_goal, s_samples[i]
+        )
+
+        q = robot.tool_inv_kins(F_samples, seed)
+
+        q_samples[i] = q
+        seed = q
+
+    # Check joint position limits
+    if np.any(q_samples < limits.q_min):
+        raise ValueError("Joint position below minimum")
+
+    if np.any(q_samples > limits.q_max):
+        raise ValueError("Joint position above maximum")
+
+    # Calculate derivatives with respect to s
+    q_prime = np.gradient(
+    q_samples, s_samples, axis=0, edge_order=2
+    )
+
+    q_double_prime = np.gradient(
+        q_prime, s_samples, axis=0, edge_order=2
+    )
+
+   # Maximum derivative for each joint
+    M1 = np.max(np.abs(q_prime), axis=0)
+    M2 = np.max(np.abs(q_double_prime), axis=0)
+
+    # Duration required by acceleration constraints
+    T_acc = np.sqrt(
+        (1.875**2 * M2 + 5.774 * M1)
+        / limits.qdd_max
+    )
+
+    # Duration required by velocity constraints
+    T_vel = 1.875 * M1 / limits.qd_max
+
+    # Choose the most restrictive duration
+    T = 1.2 * max(
+        np.max(T_vel),
+        np.max(T_acc),
+        robot.dt
+    )
+
+    # Align duration with controller periods
+    T = np.ceil(T / robot.dt) * robot.dt
+
+    return ApproachPlan(
+        F_start=F_start,
+        F_goal=F_goal,
+        T=float(T)
+    )
 
 def motion_fraction(t: float, plan: ApproachPlan) -> float:
     """
     input:  t -- time since the start of the move (s); plan -- from plan_approach
     output: s(t), from 0 (t <= 0) rising smoothly to exactly 1 (t >= plan.T)
     """
+
+    #use quintic profile
+    if t <= 0:
+        return 0.0
+
+    if t >= plan.T:
+        return 1.0
+
+    u = t / plan.T
+
+    s = 10*u**3 - 15*u**4 + 6*u**5
+
+    return float(s)
     raise NotImplementedError("TODO: motion_fraction")
 
 
@@ -81,7 +181,42 @@ def approach_step(state, F_RT: Frame, J_RT, F_target: Frame, limits, dt) -> np.n
     with eta_desired from tools.pose_error_body(F_RT, F_target). Think about how
     to weight rotation (radians) against translation (mm).
     """
-    raise NotImplementedError("TODO: approach_step")
+
+    eta_desired = pose_error_body(F_RT, F_target)
+
+    alpha_desired = eta_desired[:3]
+    epsilon_desired = eta_desired[3:]
+
+    #seperate angular and translational jacobians
+    J_alpha = J_RT[:3, :]
+    J_epsilon = J_RT[3:, :]
+
+    #formulating optimization problem
+    prob = LsqProblem(6)
+
+    #rotational weigh accounts for different units of angular and tranlational motion using offeset of 150 mm as characterisstic length
+    #rotational objective
+    prob.add_objective(J_alpha, alpha_desired, weight=150**2)
+
+    #translational objective
+    prob.add_objective(J_epsilon, epsilon_desired, weight=1.0)
+
+    # Apply joint constraints
+    lb, ub = joint_motion_bounds(
+    state.q,
+    state.qdot,
+    limits,
+    dt)
+    prob.set_bounds(lb, ub)
+
+    # Solve optimization
+    result = prob.solve()
+
+    if not result.success:
+        raise RuntimeError(result.message)
+
+    return result.x
+    #raise NotImplementedError("TODO: approach_step")
 
 
 # =====================================================================
