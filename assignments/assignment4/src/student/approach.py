@@ -101,50 +101,34 @@ def plan_approach(robot, F_start: Frame, F_goal: Frame, q_start) -> ApproachPlan
         q_samples[i] = q
         seed = q
 
-    # Check joint position limits
+    #check that the joint configurations are within the limits
     if np.any(q_samples < limits.q_min):
         raise ValueError("Joint position below minimum")
 
     if np.any(q_samples > limits.q_max):
         raise ValueError("Joint position above maximum")
 
-    # Calculate derivatives with respect to s
-    q_prime = np.gradient(
-    q_samples, s_samples, axis=0, edge_order=2
-    )
+    #calculate the first and second derivatives of the joint configurations with respect to s
+    q_prime = np.gradient(q_samples, s_samples, axis=0, edge_order=2 )
+    q_double_prime = np.gradient(q_prime, s_samples, axis=0, edge_order=2 )
 
-    q_double_prime = np.gradient(
-        q_prime, s_samples, axis=0, edge_order=2
-    )
-
-   # Maximum derivative for each joint
+   #determine the maximum absolute values of the first and second derivatives
     M1 = np.max(np.abs(q_prime), axis=0)
     M2 = np.max(np.abs(q_double_prime), axis=0)
 
-    # Duration required by acceleration constraints
-    T_acc = np.sqrt(
-        (1.875**2 * M2 + 5.774 * M1)
-        / limits.qdd_max
-    )
+    # determine the duration required by acceleration constraints
+    T_acc = np.sqrt((1.875**2*M2 + 5.774*M1)/limits.qdd_max)
 
-    # Duration required by velocity constraints
-    T_vel = 1.875 * M1 / limits.qd_max
+    #determine the duration required by velocity constraints
+    T_vel = 1.875*M1/limits.qd_max
 
-    # Choose the most restrictive duration
-    T = 1.2 * max(
-        np.max(T_vel),
-        np.max(T_acc),
-        robot.dt
-    )
+    #choose the maximum of the two durations and scale it by 1.2 to ensure safety
+    T = 1.2*max(np.max(T_vel),np.max(T_acc),robot.dt)
 
     # Align duration with controller periods
     T = np.ceil(T / robot.dt) * robot.dt
 
-    return ApproachPlan(
-        F_start=F_start,
-        F_goal=F_goal,
-        T=float(T)
-    )
+    return ApproachPlan(F_start=F_start, F_goal=F_goal,T=float(T))
 
 def motion_fraction(t: float, plan: ApproachPlan) -> float:
     """
@@ -202,14 +186,10 @@ def approach_step(state, F_RT: Frame, J_RT, F_target: Frame, limits, dt) -> np.n
     prob.add_objective(J_epsilon, epsilon_desired, weight=1.0)
 
     # Apply joint constraints
-    lb, ub = joint_motion_bounds(
-    state.q,
-    state.qdot,
-    limits,
-    dt)
+    lb, ub = joint_motion_bounds(state.q,state.qdot,limits,dt)
     prob.set_bounds(lb, ub)
 
-    # Solve optimization
+    #solve the optimization problem
     result = prob.solve()
 
     if not result.success:

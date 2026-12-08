@@ -27,12 +27,12 @@ def resolve_wrench_to_tool(zeta_W, F_WT) -> np.ndarray:
     tau_W = vct3(*zeta_W[:3])
     phi_W = vct3(*zeta_W[3:])
 
-    #Transform the wrench from the wrist frame to the tool frame
+    #transform the wrench to the tool frame
     R_WT = F_WT.R.matrix # Rotation matrix from W to T
     p_WT = F_WT.p    # Position vector from W to T
     moment = p_WT.cross(phi_W)
 
-    # Compute torque and force
+    #compute the wrench in the tool frame
     tau_T = R_WT.T @ (tau_W - moment).vec
     phi_T = R_WT.T @ phi_W.vec
     zeta_T = np.concatenate((tau_T, phi_T)).reshape(6)
@@ -55,6 +55,5 @@ def wrench_in_robot_frame(zeta_T, R_RT) -> np.ndarray:
     phi_RT = R_RT @ phi_T
 
     zeta_RT = np.concatenate((tau_RT, phi_RT))
-
     return zeta_RT
     #raise NotImplementedError("TODO: wrench_in_robot_frame")

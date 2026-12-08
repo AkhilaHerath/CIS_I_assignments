@@ -108,20 +108,20 @@ def jacobian_RW(q) -> np.ndarray:
 
     for i in range(6):
 
-        # Derivative of the forward kinematics
+        # take the derivative of the forward kinematics with respect to joint i
         dF = derivative_fk(q, i)
 
-        # Body-frame representation
+        #represent the derivative in the body frame
         J_hat = F_inv @ dF
 
-        # Extract angular component
+        #extract the angular component
         J_RW[:3, i] = [
             J_hat[2, 1],
             J_hat[0, 2],
             J_hat[1, 0]
         ]
 
-        # Extract translational component
+        #extract the translational component
         J_RW[3:, i] = J_hat[:3, 3]
 
     return J_RW

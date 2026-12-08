@@ -14,14 +14,16 @@ objective terms are put together in approach.py and cooperative.py.
 import numpy as np
 
 # TODO: your design parameters (minimum clearances, gains, ...) go here
-# Design parameters
+#design paramters
 
+#import phi from constants
 import numpy as np
 from src.simulation.constants import PHI_MAX
 
+#define joint margin
 JOINT_MARGIN = 0.999
 
-# Minimum clearance for each structure type (mm)
+#define min clearance for each structure type
 CLEARANCE = {
     "A": 0.05,
     "B": 0.10,
@@ -29,13 +31,14 @@ CLEARANCE = {
     "D": 0.05
 }
 
-# Fraction of available clearance used per iteration
+#define fraction of phi_max for centering bias
 GAMMA = 0.5
 
-# Centering force gain (N/mm)
+#define centering gain
 K_CENTER = 0.5
 
-# Maximum bias force as a fraction of phi_max
+#define maximum bias fraction
+#this is the maximum fraction of phi_max that the centering bias can contribute to the effective force. It is set to 0.2, meaning that the centering bias can contribute up to 20% of the maximum allowable force (phi_max) in the robot coordinates.
 BIAS_FRACTION = 0.2
 
 K_CENTER = 0.5
@@ -55,7 +58,7 @@ def joint_motion_bounds(q, qdot, limits, dt):
     Think about: what if these windows don't overlap? (lb must be <= ub.)
     A little margin below the exact limits avoids round-off tripping the robot's rc flags.
     """
-     # Small margin to avoid numerical limit violations
+     #define a small margin to avoid hitting the limits exactly, which can cause issues with the robot's control system. The margin is set to 0.999, meaning that the joint limits will be slightly reduced to 99.9% of their original values.
     margin = 0.999
 
     q_min = limits.q_min
@@ -63,19 +66,16 @@ def joint_motion_bounds(q, qdot, limits, dt):
     qd_max = margin * limits.qd_max
     qdd_max = margin * limits.qdd_max
 
-    # Position constraints
+    #define position, velocity, and acceleration constraints
     lb_pos = q_min - q
     ub_pos = q_max - q
-
-    # Velocity constraints
     lb_vel = -qd_max * dt
     ub_vel = qd_max * dt
-
-    # Acceleration constraints
     lb_acc = (qdot - qdd_max * dt) * dt
     ub_acc = (qdot + qdd_max * dt) * dt
 
-    # Intersection of constraints
+    #fiind the overall lower and upper bounds by taking the maximum of the lower bounds and the minimum of the upper bounds across all three types of constraints (position, velocity, and acceleration). 
+    # This ensures that the joint increment dq satisfies all constraints simultaneously.
     lb = np.maximum.reduce([
         lb_pos, lb_vel, lb_acc
     ])
@@ -107,14 +107,18 @@ def structure_constraints(scene, p_R, J_p):
             fast the tip may use up the clearance it has.
             Return np.zeros((0, 6)), np.zeros(0) if no structure is in range.
     """
+    #initialize empty lists for the inequality constraints
     G = []
     h = []
 
+    #iterate over each structure in the scene and compute the distance from the tool tip position p_R to the structure. If the distance is greater than the structure's d_range, we ignore it. 
+    # Otherwise, we compute the gradient of the distance function at p_R and construct an inequality constraint that keeps the tool tip out of the structure. The constraint is of the form G_s dq <= h_s, where G_s is the negative gradient projected onto the 
+    # Jacobian J_p, and h_s is a scaled version of the distance minus a minimum clearance based on the structure type. Finally, we return the stacked G and h arrays, or empty arrays if no structures are in range.
     for s in scene.structures:
 
         d = float(s.distance_at(p_R))
 
-        # Ignore distant structures
+        #ignore structures that are out of range
         if d > s.d_range:
             continue
 
@@ -124,7 +128,7 @@ def structure_constraints(scene, p_R, J_p):
 
         d_min = CLEARANCE[s.type]
 
-        # Construct inequality constraint
+        # construct the inequality constraint for this structure
         G_s = -grad @ J_p
         h_s = GAMMA * (d - d_min)
 

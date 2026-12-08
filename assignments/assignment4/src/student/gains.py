@@ -46,33 +46,31 @@ def speed_limit(structure, d: float) -> float:
     input:  structure -- a src.simulation.anatomy.Structure; d -- distance D_S of the tip from it (mm)
     output: v_S(d), the maximum tool-tip speed (mm/s) that structure allows at that distance
     """
-     # Type A: overall tube speed limit
+     #handle the tube case
     if structure.type == "A":
         return V_TUBE
 
-    # Extract structure-specific limits
+    #extract the structure's safe speed and distances
     v_safe = structure.v_safe
     d_safe = structure.d_safe
     d_range = structure.d_range
 
-    # Conservative target speed
+    #calculate the target speed with a safety margin
     v_target = SAFE_MARGIN * v_safe
 
-    # Outside the influence range
+    #if the tip is outside the range of influence, return the tube speed
     if d >= d_range:
         return V_TUBE
 
-    # Within the safe-distance region
+    #if the tip is within the safe distance, return the safe speed
     if d <= d_safe:
         return min(V_TUBE, v_target)
 
-    # Distance available for braking
+    #determine the braking distance needed to slow down to the safe speed
     delta_d = d - d_safe
 
-    # Braking-distance-based speed limit
-    v_brake = np.sqrt(
-        v_target**2 + 2 * A_BRAKE * delta_d
-    )
+    #determine the maximum speed that allows braking to the safe speed within the distance
+    v_brake = np.sqrt( v_target**2 + 2 * A_BRAKE * delta_d)
 
     return min(V_TUBE, v_brake)
 
@@ -95,16 +93,13 @@ def kappa_combined(structures, distances, phi_max: float = PHI_MAX) -> float:
             (hint: which structure should win?)
     """
 
-     # Start with free-space gain
+     #start with the free-space gain
     kappa = kappa_free_space(phi_max)
 
-    # Evaluate all anatomical structures
+    #evaluate the gain for each structure and take the minimum
     for structure, d in zip(structures, distances):
 
-        kappa_S = kappa_structure(
-            structure, d, phi_max
-        )
-
+        kappa_S = kappa_structure(structure, d, phi_max)
         kappa = min(kappa, kappa_S)
 
     return kappa
