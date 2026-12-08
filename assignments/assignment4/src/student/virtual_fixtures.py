@@ -58,7 +58,7 @@ def joint_motion_bounds(q, qdot, limits, dt):
     Think about: what if these windows don't overlap? (lb must be <= ub.)
     A little margin below the exact limits avoids round-off tripping the robot's rc flags.
     """
-     #define a small margin to avoid hitting the limits exactly, which can cause issues with the robot's control system. The margin is set to 0.999, meaning that the joint limits will be slightly reduced to 99.9% of their original values.
+    #define a small margin to avoid hitting the limits exactly, which can cause issues with the robot's control system. The margin is set to 0.999, meaning that the joint limits will be slightly reduced to 99.9% of their original values.
     margin = 0.999
 
     q_min = limits.q_min
@@ -74,6 +74,12 @@ def joint_motion_bounds(q, qdot, limits, dt):
     lb_acc = (qdot - qdd_max * dt) * dt
     ub_acc = (qdot + qdd_max * dt) * dt
 
+    #near a travel limit, slow down so the joint can always stop before it
+    v_stop_up = np.sqrt(2 * qdd_max * np.maximum(ub_pos, 0.0))
+    v_stop_dn = np.sqrt(2 * qdd_max * np.maximum(-lb_pos, 0.0))
+    ub_vel = np.minimum(ub_vel, np.maximum(v_stop_up - qdd_max * dt, 0.0) * dt)
+    lb_vel = np.maximum(lb_vel, -np.maximum(v_stop_dn - qdd_max * dt, 0.0) * dt)
+
     #fiind the overall lower and upper bounds by taking the maximum of the lower bounds and the minimum of the upper bounds across all three types of constraints (position, velocity, and acceleration). 
     # This ensures that the joint increment dq satisfies all constraints simultaneously.
     lb = np.maximum.reduce([
@@ -84,8 +90,12 @@ def joint_motion_bounds(q, qdot, limits, dt):
         ub_pos, ub_vel, ub_acc
     ])
 
-    if np.any(lb > ub):
-        raise ValueError("Joint motion bounds are infeasible")
+    #if the ranges still don't overlap, brake as hard as the acceleration limit allows
+    bad = lb > ub
+    if np.any(bad):
+        dq = np.clip(np.where(ub < lb_acc, ub, lb), lb_acc, ub_acc)
+        lb = np.where(bad, dq, lb)
+        ub = np.where(bad, dq, ub)
 
     return lb, ub
 

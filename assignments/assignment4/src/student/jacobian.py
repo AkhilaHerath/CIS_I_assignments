@@ -137,10 +137,12 @@ def jacobian_RT(q, F_WT) -> np.ndarray:
     """
     J_RW = jacobian_RW(q)
 
-    p_WT = np.array([0., 0., -150.])
+    R_WT, p_WT = frame_Rp(F_WT)
 
-    A = np.eye(6)
-    A[3:, :3] = -skew(p_WT)
+    A = np.zeros((6, 6))
+    A[:3, :3] = R_WT.T
+    A[3:, :3] = -R_WT.T @ skew(p_WT)
+    A[3:, 3:] = R_WT.T 
 
     J_RT = A @ J_RW
 
